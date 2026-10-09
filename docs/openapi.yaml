@@ -1,0 +1,232 @@
+openapi: 3.0.3
+info:
+  title: SEVIMA UKT Payment Webhook API
+  version: 1.0.0
+  description: |
+    Layanan tagihan UKT multi-institusi dan penerima webhook payment gateway.
+
+    - Endpoint tagihan diautentikasi dengan **API key institusi** (`X-Api-Key`). Institusi diturunkan dari key;
+      data institusi lain tidak pernah terlihat (dijawab 404).
+    - Endpoint webhook diautentikasi dengan **signature HMAC-SHA256** atas raw body (`X-Signature`)
+      memakai secret milik institusi pada `kode_institusi`.
+servers:
+  - url: http://localhost:8000
+tags:
+  - name: Tagihan
+  - name: Webhook
+paths:
+  /api/tagihan:
+    post:
+      tags: [Tagihan]
+      summary: Membuat tagihan UKT
+      security: [{ ApiKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TagihanBaru' }
+      responses:
+        '201':
+          description: Tagihan dibuat dengan status `belum_bayar`
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Tagihan' }
+        '401': { $ref: '#/components/responses/ApiKeyTidakValid' }
+        '422':
+          description: |
+            Validasi gagal, termasuk `nomor_tagihan` sudah dipakai di institusi ini atau mahasiswa
+            sudah punya tagihan pada semester tersebut.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValidasiError' }
+  /api/tagihan/{nomorTagihan}:
+    get:
+      tags: [Tagihan]
+      summary: Status dan riwayat transaksi satu tagihan
+      security: [{ ApiKey: [] }]
+      parameters:
+        - { name: nomorTagihan, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Tagihan beserta riwayat transaksi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Tagihan' }
+        '401': { $ref: '#/components/responses/ApiKeyTidakValid' }
+        '404':
+          description: Tidak ditemukan, atau milik institusi lain
+  /api/mahasiswa/{nim}/tagihan:
+    get:
+      tags: [Tagihan]
+      summary: Status tagihan dan riwayat transaksi seorang mahasiswa
+      description: Diurutkan dari semester terbaru. Daftar kosong bila tidak ada tagihan di institusi ini.
+      security: [{ ApiKey: [] }]
+      parameters:
+        - { name: nim, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Daftar tagihan mahasiswa
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Tagihan' }
+        '401': { $ref: '#/components/responses/ApiKeyTidakValid' }
+  /api/webhook:
+    post:
+      tags: [Webhook]
+      summary: Menerima notifikasi pembayaran dari gateway
+      description: |
+        `X-Signature` = hex lowercase `HMAC-SHA256(raw_body, secret_institusi)`. Verifikasi memakai body
+        mentah persis seperti dikirim. Semua notifikasi (termasuk yang ditolak) dicatat untuk audit.
+
+        Aturan: `event_id` yang sama diproses sekali (retry → `duplikat`); `lunas` bersifat final;
+        pembayaran setelah kedaluwarsa tetap melunasi dengan catatan; nominal tidak sesuai tidak melunasi.
+      security: [{ HmacSignature: [] }]
+      parameters:
+        - name: X-Signature
+          in: header
+          required: true
+          schema: { type: string, example: 9f2c...e1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Webhook' }
+            examples:
+              sukses:
+                value:
+                  kode_institusi: KAMPUS_A
+                  event_id: evt_abc123
+                  tipe: payment.success
+                  nomor_tagihan: INV-100
+                  nominal: 4500000
+                  terjadi_at: '2026-10-09T10:00:00Z'
+              kedaluwarsa:
+                value:
+                  kode_institusi: KAMPUS_A
+                  event_id: evt_abc124
+                  tipe: payment.expired
+                  nomor_tagihan: INV-100
+      responses:
+        '200':
+          description: |
+            Notifikasi diterima. `hasil`: `diproses`, `duplikat`, `diabaikan` (mis. tipe tidak dikenal,
+            pembayaran ganda, expired setelah lunas), atau `anomali` (nominal tidak sesuai).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookHasil' }
+              examples:
+                diproses: { value: { hasil: diproses } }
+                duplikat: { value: { hasil: duplikat } }
+                anomali: { value: { hasil: anomali, keterangan: nominal_tidak_sesuai } }
+        '400':
+          description: Body bukan JSON atau tanpa `kode_institusi`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookHasil' }
+        '401':
+          description: Signature tidak valid atau institusi tidak dikenal (jawaban sengaja identik)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookHasil' }
+        '404':
+          description: Nomor tagihan tidak ditemukan pada institusi tersebut
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookHasil' }
+        '422':
+          description: Signature valid tetapi field tidak valid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookHasil' }
+components:
+  securitySchemes:
+    ApiKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: API key institusi (alternatif - `Authorization Bearer <key>`)
+    HmacSignature:
+      type: apiKey
+      in: header
+      name: X-Signature
+  responses:
+    ApiKeyTidakValid:
+      description: API key hilang atau tidak valid
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message: { type: string, example: API key tidak valid. }
+  schemas:
+    TagihanBaru:
+      type: object
+      required: [nomor_tagihan, nim, semester, nominal, kedaluwarsa_at]
+      properties:
+        nomor_tagihan: { type: string, maxLength: 64, description: Unik dalam satu institusi, example: INV-100 }
+        nim: { type: string, maxLength: 32, example: '2201' }
+        semester: { type: string, pattern: '^\d{4}/[12]$', example: 2026/1 }
+        nominal: { type: integer, minimum: 1, description: Rupiah, example: 4500000 }
+        kedaluwarsa_at: { type: string, format: date-time, description: Harus di masa depan }
+    Tagihan:
+      type: object
+      properties:
+        nomor_tagihan: { type: string }
+        nim: { type: string }
+        semester: { type: string }
+        nominal: { type: integer }
+        status: { type: string, enum: [belum_bayar, lunas, kedaluwarsa] }
+        kedaluwarsa_at: { type: string, format: date-time }
+        dibayar_at: { type: string, format: date-time, nullable: true }
+        transaksi:
+          type: array
+          items: { $ref: '#/components/schemas/Transaksi' }
+    Transaksi:
+      type: object
+      properties:
+        event_id: { type: string }
+        tipe: { type: string, example: payment.success, description: 'payment.success, payment.expired, atau sistem.expired (disapu terjadwal)' }
+        nominal: { type: integer, nullable: true }
+        status_sebelum: { type: string, enum: [belum_bayar, lunas, kedaluwarsa] }
+        status_sesudah: { type: string, enum: [belum_bayar, lunas, kedaluwarsa] }
+        catatan:
+          type: string
+          nullable: true
+          description: dibayar_setelah_kedaluwarsa, nominal_tidak_sesuai, pembayaran_ganda, kedaluwarsa_setelah_lunas, sudah_kedaluwarsa, melewati_batas_waktu
+        terjadi_at: { type: string, format: date-time, nullable: true }
+        dicatat_at: { type: string, format: date-time }
+    Webhook:
+      type: object
+      required: [kode_institusi, event_id, tipe, nomor_tagihan]
+      properties:
+        kode_institusi: { type: string, example: KAMPUS_A }
+        event_id: { type: string, maxLength: 64, description: Kunci idempotensi; harus stabil antar-retry }
+        tipe: { type: string, example: payment.success, description: 'payment.success | payment.expired; tipe lain dijawab 200 dan diabaikan' }
+        nomor_tagihan: { type: string }
+        nominal: { type: integer, description: Wajib untuk payment.success }
+        terjadi_at: { type: string, format: date-time }
+    WebhookHasil:
+      type: object
+      properties:
+        hasil: { type: string, enum: [diproses, duplikat, diabaikan, anomali, ditolak] }
+        keterangan: { type: string }
+    ValidasiError:
+      type: object
+      properties:
+        message: { type: string }
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items: { type: string }
