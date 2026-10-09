@@ -2,24 +2,40 @@
 
 namespace Database\Seeders;
 
-use App\Models\User;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
+use App\Models\Institusi;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Str;
 
 class DatabaseSeeder extends Seeder
 {
-    use WithoutModelEvents;
+    private const INSTITUSI = [
+        'KAMPUS_A' => 'Universitas Contoh A',
+        'KAMPUS_B' => 'Institut Contoh B',
+        'KAMPUS_C' => 'Politeknik Contoh C',
+    ];
 
     /**
-     * Seed the application's database.
+     * Idempotent: institusi yang sudah ada tidak diubah. Secret HMAC diambil dari env
+     * HMAC_SECRET_<KODE> (dikirim terpisah); jika kosong, dibuat acak untuk lingkungan lokal.
+     * API key hanya ditampilkan sekali saat institusi dibuat; yang tersimpan hanya hash-nya.
      */
     public function run(): void
     {
-        // User::factory(10)->create();
+        foreach (self::INSTITUSI as $kode => $nama) {
+            if (Institusi::where('kode', $kode)->exists()) {
+                continue;
+            }
 
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
-        ]);
+            $apiKey = 'ukt_'.Str::random(40);
+
+            Institusi::create([
+                'kode' => $kode,
+                'nama' => $nama,
+                'webhook_secret' => env("HMAC_SECRET_{$kode}") ?: Str::random(48),
+                'api_key_hash' => Institusi::hashApiKey($apiKey),
+            ]);
+
+            $this->command?->info("API key {$kode}: {$apiKey}");
+        }
     }
 }
