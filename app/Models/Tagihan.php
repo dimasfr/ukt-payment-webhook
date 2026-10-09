@@ -13,6 +13,8 @@ class Tagihan extends Model
 
     protected $table = 'tagihan';
 
+    protected $attributes = ['status' => 'belum_bayar'];
+
     protected $fillable = ['nomor_tagihan', 'nim', 'semester', 'nominal', 'kedaluwarsa_at', 'status', 'dibayar_at'];
 
     protected function casts(): array
