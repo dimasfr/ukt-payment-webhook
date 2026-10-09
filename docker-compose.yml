@@ -16,6 +16,18 @@ services:
       db:
         condition: service_healthy
 
+  # Menjalankan jadwal Laravel (tagihan:kedaluwarsakan tiap menit).
+  scheduler:
+    build: .
+    command: sh -c "until [ -f vendor/autoload.php ]; do sleep 2; done; php artisan schedule:work"
+    volumes:
+      - .:/var/www/html
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+    depends_on:
+      - app
+
   db:
     image: postgres:17
     environment:
