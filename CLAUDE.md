@@ -8,13 +8,18 @@ boleh mengisi KRS, jadi harus akurat. Brief asli ada di `docs/`.
 ## Stack dan cara menjalankan
 - PHP 8.3 (container) / Laravel 12, PostgreSQL 17, Docker Compose.
 - Jalankan: `cp .env.example .env && docker compose up --build` (API di http://localhost:8000).
-- Test: `docker compose run --rm app php artisan test`.
+- Test: `docker compose exec app php artisan test` (memakai DB terpisah `ukt_payment_test`).
 - PHP lokal tidak punya ekstensi `pgsql`; semua perintah yang menyentuh DB dijalankan lewat container.
+- Jangan menambah `env_file: .env` ke Compose: env asli container mengalahkan `phpunit.xml` dan test
+  akan menghapus DB dev. Server memakai `php -S` (bukan `artisan serve`) agar env container terpakai.
 
 ## Arsitektur singkat
-- Controller tipis, logika bisnis di `app/Services`, akses data lewat model Eloquent.
+- Controller tipis, logika bisnis di `app/Services` (`WebhookService`), model Eloquent.
+- Tenancy: `app/Tenancy` (`TenantContext`, `InstitusiScope`, trait `BelongsToInstitusi`). Context diisi
+  oleh middleware `api.key` (API key per institusi) atau oleh `WebhookService` setelah signature valid.
 - Tabel inti: `institusi`, `tagihan`, `transaksi`, `webhook_log` (audit semua notifikasi masuk).
-- Mock payment gateway: perintah artisan yang menandatangani payload dan memanggil endpoint webhook.
+- Mock payment gateway: `php artisan gateway:kirim` menandatangani payload dan memanggil webhook.
+- `tagihan:kedaluwarsakan` (terjadwal tiap menit) menutup tagihan yang lewat tenggat tanpa webhook.
 
 ## Aturan bisnis penting (termasuk multi-institusi)
 - Semua data tenant punya `institusi_id`; satu database dipakai banyak kampus.
@@ -39,7 +44,10 @@ boleh mengisi KRS, jadi harus akurat. Brief asli ada di `docs/`.
 - Jangan menulis secret HMAC (atau kredensial apa pun) di repo, seed, test fixture, atau dokumentasi.
   Secret datang dari environment / dikirim terpisah; seed memakai nilai dummy dari env.
 - Jangan membuat query data tenant tanpa scope `institusi_id`, dan jangan memakai `withoutGlobalScopes`
-  kecuali untuk lookup institusi di webhook dengan komentar alasannya.
+  di kode aplikasi (hanya boleh di test untuk assertion lintas tenant). `WebhookLog` sengaja tanpa scope;
+  jangan ekspos lewat API tanpa filter `institusi_id` eksplisit.
+- Jangan menambah `institusi_id` ke `$fillable` atau menerimanya dari input request.
+- Jangan menambahkan baris `Co-Authored-By` atau atribusi AI pada commit.
 - Jangan memverifikasi signature atas body yang sudah di-parse ulang; gunakan raw body.
 - Jangan membandingkan signature dengan `==`.
 - Jangan menambah dependensi besar atau mengubah keputusan di `DECISIONS.md` tanpa persetujuan.

@@ -49,8 +49,13 @@ Keputusan :
   ditandai `dibayar_setelah_kedaluwarsa` di `transaksi` untuk ditinjau.
 - Nominal pembayaran tidak sama dengan nominal tagihan: status TIDAK berubah, dicatat sebagai anomali.
 - Signature salah / institusi tidak dikenal: ditolak (401) tetapi tetap dicatat di `webhook_log`.
+- Bila `payment.expired` tidak pernah datang, command terjadwal `tagihan:kedaluwarsakan` (tiap menit)
+  menandai tagihan `belum_bayar` yang lewat `kedaluwarsa_at` sebagai `kedaluwarsa`, agar status tidak
+  menggantung. Baris dikunci lalu dicek ulang sehingga tidak menimpa webhook pembayaran yang bersamaan,
+  dan perubahan dicatat sebagai transaksi `sistem.expired` (idempoten).
 
-Alternatif : menolak pembayaran terlambat (risiko mahasiswa membayar tetapi tidak lunas).
+Alternatif : menolak pembayaran terlambat (risiko mahasiswa membayar tetapi tidak lunas); atau hanya
+            mengandalkan webhook untuk kedaluwarsa (status bisa salah bila webhook hilang).
 
 Konsekuensi : Anomali butuh tinjauan manual; belum ada alur refund otomatis (di luar cakupan).
 
