@@ -9,7 +9,6 @@ services:
       - "${APP_PORT:-8000}:8000"
     volumes:
       - .:/var/www/html
-    env_file: .env
     environment:
       DB_HOST: db
       DB_PORT: 5432
