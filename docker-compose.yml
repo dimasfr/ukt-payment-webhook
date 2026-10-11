@@ -3,6 +3,7 @@ services:
     build: .
     command: >
       sh -c "composer install --no-interaction --prefer-dist &&
+             (grep -q '^APP_KEY=.' .env || php artisan key:generate --force) &&
              php artisan migrate --seed --force &&
              php -S 0.0.0.0:8000 -t public"
     ports:
