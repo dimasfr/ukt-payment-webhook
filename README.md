@@ -1,4 +1,4 @@
-# SEVIMA UKT Payment Webhook
+# UKT Payment Webhook
 
 Backend multi-institusi (Laravel 12 + PostgreSQL 17) untuk mengelola tagihan UKT dan menerima notifikasi
 pembayaran dari payment gateway lewat webhook ber-HMAC. Proyek tes teknis M2.
